@@ -27,11 +27,7 @@ import com.chantier.mesh.utils.MediaCompressor
 import kotlinx.coroutines.delay
 
 @Composable
-fun RadarScreen(
-    peers: List<PeerNode>,
-    headerText: String = "Techniciens détectés autour",
-    onSelectPeer: (PeerNode) -> Unit
-) {
+fun RadarScreen(peers: List<PeerNode>, headerText: String = "Techniciens détectés autour", onSelectPeer: (PeerNode) -> Unit) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text(headerText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
@@ -40,14 +36,8 @@ fun RadarScreen(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(peers) { peer ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { onSelectPeer(peer) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    Card(modifier = Modifier.fillMaxWidth().clickable { onSelectPeer(peer) }) {
+                        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Text(peer.profile.fullName, fontWeight = FontWeight.Bold)
                                 Text("Spécialité : ${peer.profile.specialty}", style = MaterialTheme.typography.bodyMedium)
@@ -63,13 +53,7 @@ fun RadarScreen(
 }
 
 @Composable
-fun ChatScreen(
-    title: String,
-    myProfile: TechnicianProfile,
-    targetUser: TechnicianProfile?,
-    messages: List<MeshPacket>,
-    onSendPacket: (MeshPacket) -> Unit
-) {
+fun ChatScreen(title: String, myProfile: TechnicianProfile, targetUser: TechnicianProfile?, messages: List<MeshPacket>, onSendPacket: (MeshPacket) -> Unit) {
     val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
     var isRecording by remember { mutableStateOf(false) }
@@ -78,18 +62,8 @@ fun ChatScreen(
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
-            val base64 = MediaCompressor.compressImageToBase64(context, it)
-            if (base64 != null) {
-                onSendPacket(
-                    MeshPacket(
-                        type = PacketType.IMAGE_SHARE,
-                        sender = myProfile,
-                        targetUserId = targetUser?.userId,
-                        textContent = "Photo compressée (< 90 Ko)",
-                        mediaBase64 = base64,
-                        mediaExtension = "jpg"
-                    )
-                )
+            MediaCompressor.compressImageToBase64(context, it)?.let { base64 ->
+                onSendPacket(MeshPacket(type = PacketType.IMAGE_SHARE, sender = myProfile, targetUserId = targetUser?.userId, textContent = "Photo compressée (< 90 Ko)", mediaBase64 = base64, mediaExtension = "jpg"))
             }
         }
     }
@@ -104,16 +78,7 @@ fun ChatScreen(
             if (isRecording) {
                 isRecording = false
                 voiceRecorder.stopAndEncodeBase64()?.let { b64 ->
-                    onSendPacket(
-                        MeshPacket(
-                            type = PacketType.VOICE_NOTE,
-                            sender = myProfile,
-                            targetUserId = targetUser?.userId,
-                            textContent = "Note vocale (${recordSeconds}s)",
-                            mediaBase64 = b64,
-                            mediaExtension = "m4a"
-                        )
-                    )
+                    onSendPacket(MeshPacket(type = PacketType.VOICE_NOTE, sender = myProfile, targetUserId = targetUser?.userId, textContent = "Note vocale (${recordSeconds}s)", mediaBase64 = b64, mediaExtension = "m4a"))
                 }
             }
         }
@@ -126,12 +91,7 @@ fun ChatScreen(
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(messages) { msg ->
                 val isMine = msg.sender.userId == myProfile.userId
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Card(colors = CardDefaults.cardColors(containerColor = if (isMine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text("${msg.sender.fullName} (${msg.sender.specialty})", style = MaterialTheme.typography.labelSmall)
                         msg.textContent?.let { Text(it) }
@@ -139,11 +99,7 @@ fun ChatScreen(
                         if (msg.type == PacketType.VOICE_NOTE && msg.mediaBase64 != null) {
                             TextButton(onClick = {
                                 val file = MediaCompressor.decodeBase64ToFile(context, msg.mediaBase64, "m4a")
-                                MediaPlayer().apply {
-                                    setDataSource(file.absolutePath)
-                                    prepare()
-                                    start()
-                                }
+                                MediaPlayer().apply { setDataSource(file.absolutePath); prepare(); start() }
                             }) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                                 Text("Écouter l'audio")
@@ -154,10 +110,7 @@ fun ChatScreen(
                             TextButton(onClick = {
                                 val file = MediaCompressor.decodeBase64ToFile(context, msg.mediaBase64, "jpg")
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(uri, "image/jpeg")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
+                                val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, "image/jpeg"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                                 context.startActivity(intent)
                             }) {
                                 Icon(Icons.Default.Image, contentDescription = null)
@@ -183,28 +136,17 @@ fun ChatScreen(
                     .size(48.dp)
                     .background(if (isRecording) Color.Red else MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small)
                     .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                isRecording = true
-                                voiceRecorder.startRecording()
-                                tryAwaitRelease()
-                                if (isRecording) {
-                                    isRecording = false
-                                    voiceRecorder.stopAndEncodeBase64()?.let { b64 ->
-                                        onSendPacket(
-                                            MeshPacket(
-                                                type = PacketType.VOICE_NOTE,
-                                                sender = myProfile,
-                                                targetUserId = targetUser?.userId,
-                                                textContent = "Note vocale (${recordSeconds}s)",
-                                                mediaBase64 = b64,
-                                                mediaExtension = "m4a"
-                                            )
-                                        )
-                                    }
+                        detectTapGestures(onPress = {
+                            isRecording = true
+                            voiceRecorder.startRecording()
+                            tryAwaitRelease()
+                            if (isRecording) {
+                                isRecording = false
+                                voiceRecorder.stopAndEncodeBase64()?.let { b64 ->
+                                    onSendPacket(MeshPacket(type = PacketType.VOICE_NOTE, sender = myProfile, targetUserId = targetUser?.userId, textContent = "Note vocale (${recordSeconds}s)", mediaBase64 = b64, mediaExtension = "m4a"))
                                 }
                             }
-                        )
+                        })
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -213,8 +155,16 @@ fun ChatScreen(
 
             Spacer(Modifier.width(8.dp))
 
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text(if (targetUser == null) "Alerte SOS..." else "Message...") },
-                modifier = Modifier.weight(1f)
+            OutlinedTextField(value = inputText, onValueChange = { inputText = it }, placeholder = { Text(if (targetUser == null) "Alerte SOS..." else "Message...") }, modifier = Modifier.weight(1f))
+
+            IconButton(onClick = {
+                if (inputText.isNotBlank()) {
+                    onSendPacket(MeshPacket(type = if (targetUser == null) PacketType.SOS_BROADCAST else PacketType.DIRECT_MSG, sender = myProfile, targetUserId = targetUser?.userId, textContent = inputText.trim()))
+                    inputText = ""
+                }
+            }) {
+                Icon(Icons.Default.Send, contentDescription = "Envoyer")
+            }
+        }
+    }
+}
