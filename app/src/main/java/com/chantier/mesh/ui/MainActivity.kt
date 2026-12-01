@@ -213,4 +213,7 @@ fun AdBannerFooter(config: AdBannerConfig, onOpenFile: () -> Unit) {
         }
     }
 }
-
+213             }
+214         }
+215     }
+216 }
