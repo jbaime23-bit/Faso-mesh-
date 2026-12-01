@@ -2,38 +2,25 @@ package com.chantier.mesh.ui
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import com.chantier.mesh.model.*
+import com.chantier.mesh.model.TechnicianProfile
 import com.chantier.mesh.network.MeshNetworkManager
 import com.chantier.mesh.utils.AdBannerManager
-import com.chantier.mesh.utils.MediaCompressor
 import com.google.gson.Gson
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -217,28 +204,3 @@ fun MainDashboard(myProfile: TechnicianProfile) {
         }
     }
 }
-
-@Composable
-fun RadarScreen(
-    peers: List<PeerNode>,
-    headerText: String = "Techniciens détectés autour",
-    onSelectPeer: (PeerNode) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text(headerText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        if (peers.isEmpty()) {
-            Text("Recherche Bluetooth / Wi-Fi Direct en cours...", color = Color.Gray)
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(peers) { peer ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { onSelectPeer(peer) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(peer.profile.fullName, fontWeight = FontWeight.Bold)
