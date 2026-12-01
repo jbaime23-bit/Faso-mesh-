@@ -197,9 +197,8 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
             }
         }
     }
-}
 
-@Composable
+    @Composable
 fun AdBannerFooter(config: AdBannerConfig, onOpenFile: () -> Unit) {
     Surface(color = Color(0xFFFFF3E0), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -208,3 +207,10 @@ fun AdBannerFooter(config: AdBannerConfig, onOpenFile: () -> Unit) {
                 Text(config.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
             }
             Spacer(Modifier.width(8.dp))
+            Button(onClick = onOpenFile, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(config.ctaText, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
