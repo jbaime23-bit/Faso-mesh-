@@ -1,9 +1,8 @@
 package com.chantier.mesh.network
 
 import android.content.Context
-import com.chantier.mesh.model.MeshPacket
-import com.chantier.mesh.model.PeerNode
-import com.chantier.mesh.model.TechnicianProfile
+import com.chantier.mesh.model.*
+import com.chantier.mesh.utils.SubscriptionAndBanManager
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.*
 import com.google.gson.Gson
@@ -13,42 +12,31 @@ import java.nio.charset.StandardCharsets
 
 class MeshNetworkManager(
     private val context: Context,
-    private val myProfile: TechnicianProfile
+    private val myProfile: TechnicianProfile,
+    private val securityManager: SubscriptionAndBanManager
 ) {
     private val SERVICE_ID = "com.chantier.mesh.CLUSTER_V1"
-    private val STRATEGY = Strategy.P2P_CLUSTER // Topologie maillée N-à-N
+    private val STRATEGY = Strategy.P2P_CLUSTER
     private val connectionsClient = Nearby.getConnectionsClient(context)
     private val gson = Gson()
 
-    // État temps réel des pairs détectés autour
     private val _peers = MutableStateFlow<Map<String, PeerNode>>(emptyMap())
     val peers: StateFlow<Map<String, PeerNode>> = _peers
 
-    // Historique des paquets reçus/envoyés
     private val _messages = MutableStateFlow<List<MeshPacket>>(emptyList())
     val messages: StateFlow<List<MeshPacket>> = _messages
 
-    // Cache anti-boucle infinie pour le routage relais
     private val seenPacketIds = LinkedHashSet<String>()
 
     fun startMesh() {
         val endpointName = gson.toJson(myProfile)
-
-        // 1. Advertising (Se rendre visible aux autres techniciens)
-        val advertisingOptions = AdvertisingOptions.Builder().setStrategy(STRATEGY).build()
         connectionsClient.startAdvertising(
-            endpointName,
-            SERVICE_ID,
-            connectionLifecycleCallback,
-            advertisingOptions
+            endpointName, SERVICE_ID, connectionLifecycleCallback,
+            AdvertisingOptions.Builder().setStrategy(STRATEGY).build()
         )
-
-        // 2. Discovery (Scanner les techniciens à proximité)
-        val discoveryOptions = DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
         connectionsClient.startDiscovery(
-            SERVICE_ID,
-            endpointDiscoveryCallback,
-            discoveryOptions
+            SERVICE_ID, endpointDiscoveryCallback,
+            DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
         )
     }
 
@@ -58,31 +46,37 @@ class MeshNetworkManager(
         connectionsClient.stopAllEndpoints()
     }
 
+    fun broadcastAdminBan(targetUserId: String) {
+        securityManager.banUser(targetUserId)
+        _peers.value = _peers.value.filterValues { it.profile.userId != targetUserId }
+        val banPacket = MeshPacket(
+            type = PacketType.ADMIN_BAN,
+            sender = myProfile,
+            targetUserId = targetUserId,
+            textContent = "ADMIN_BAN_SIGNED"
+        )
+        sendPacket(banPacket)
+    }
+
     fun sendPacket(packet: MeshPacket) {
         recordPacketAsSeen(packet.packetId)
-        _messages.value = _messages.value + packet
+        if (packet.type != PacketType.ADMIN_BAN) {
+            _messages.value = _messages.value + packet
+        }
         broadcastPayloadToConnectedPeers(packet, excludeEndpointId = null)
     }
 
     private fun broadcastPayloadToConnectedPeers(packet: MeshPacket, excludeEndpointId: String?) {
         val connectedEndpoints = _peers.value.keys.filter { it != excludeEndpointId }
         if (connectedEndpoints.isEmpty()) return
-
-        val jsonBytes = gson.toJson(packet).toByteArray(StandardCharsets.UTF_8)
-        val payload = Payload.fromBytes(jsonBytes)
+        val payload = Payload.fromBytes(gson.toJson(packet).toByteArray(StandardCharsets.UTF_8))
         connectionsClient.sendPayload(connectedEndpoints, payload)
     }
 
     private val endpointDiscoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            // Connexion automatique sans friction entre techniciens du même réseau
-            connectionsClient.requestConnection(
-                gson.toJson(myProfile),
-                endpointId,
-                connectionLifecycleCallback
-            )
+            connectionsClient.requestConnection(gson.toJson(myProfile), endpointId, connectionLifecycleCallback)
         }
-
         override fun onEndpointLost(endpointId: String) {
             _peers.value = _peers.value - endpointId
         }
@@ -90,20 +84,21 @@ class MeshNetworkManager(
 
     private val connectionLifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            // Acceptation automatique sur le réseau local chantier
-            connectionsClient.acceptConnection(endpointId, payloadCallback)
             try {
                 val peerProfile = gson.fromJson(info.endpointName, TechnicianProfile::class.java)
+                if (securityManager.isUserBanned(peerProfile.userId)) {
+                    connectionsClient.rejectConnection(endpointId)
+                    return
+                }
+                connectionsClient.acceptConnection(endpointId, payloadCallback)
                 _peers.value = _peers.value + (endpointId to PeerNode(endpointId, peerProfile))
-            } catch (_: Exception) { }
-        }
-
-        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
-            if (!result.status.isSuccess) {
-                _peers.value = _peers.value - endpointId
+            } catch (_: Exception) {
+                connectionsClient.rejectConnection(endpointId)
             }
         }
-
+        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+            if (!result.status.isSuccess) _peers.value = _peers.value - endpointId
+        }
         override fun onDisconnected(endpointId: String) {
             _peers.value = _peers.value - endpointId
         }
@@ -113,39 +108,37 @@ class MeshNetworkManager(
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
             if (payload.type != Payload.Type.BYTES) return
             val bytes = payload.asBytes() ?: return
-
             try {
-                val json = String(bytes, StandardCharsets.UTF_8)
-                val packet = gson.fromJson(json, MeshPacket::class.java)
-
-                // Ignorer si déjà traité (évite les boucles dans le maillage)
+                val packet = gson.fromJson(String(bytes, StandardCharsets.UTF_8), MeshPacket::class.java)
                 if (seenPacketIds.contains(packet.packetId)) return
                 recordPacketAsSeen(packet.packetId)
 
-                // Est-ce pour moi ou pour tout le monde ?
-                val isForMe = packet.targetUserId == null || packet.targetUserId == myProfile.userId
-                if (isForMe) {
+                // Traitement d'un ordre de bannissement administrateur
+                if (packet.type == PacketType.ADMIN_BAN && packet.targetUserId != null) {
+                    securityManager.banUser(packet.targetUserId)
+                    _peers.value = _peers.value.filterValues { it.profile.userId != packet.targetUserId }
+                    if (packet.ttl > 1) {
+                        broadcastPayloadToConnectedPeers(packet.copy(ttl = packet.ttl - 1), endpointId)
+                    }
+                    return
+                }
+
+                // Ignorer tout message provenant d'un utilisateur banni
+                if (securityManager.isUserBanned(packet.sender.userId)) return
+
+                if (packet.targetUserId == null || packet.targetUserId == myProfile.userId) {
                     _messages.value = _messages.value + packet
                 }
-
-                // LOGIQUE DE RELAIS MULTI-SAUTS (Mesh Routing) :
-                // Si c'est un SOS général ou un message privé destiné à un autre nœud, on relaie
                 if (packet.ttl > 1 && (packet.targetUserId == null || packet.targetUserId != myProfile.userId)) {
-                    val relayedPacket = packet.copy(ttl = packet.ttl - 1)
-                    broadcastPayloadToConnectedPeers(relayedPacket, excludeEndpointId = endpointId)
+                    broadcastPayloadToConnectedPeers(packet.copy(ttl = packet.ttl - 1), endpointId)
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (_: Exception) { }
         }
-
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {}
     }
 
     private fun recordPacketAsSeen(packetId: String) {
-        if (seenPacketIds.size > 500) {
-            seenPacketIds.remove(seenPacketIds.first())
-        }
+        if (seenPacketIds.size > 500) seenPacketIds.remove(seenPacketIds.first())
         seenPacketIds.add(packetId)
     }
 }
