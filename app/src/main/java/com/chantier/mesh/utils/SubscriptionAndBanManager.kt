@@ -1,110 +1,73 @@
 package com.chantier.mesh.utils
 
 import android.content.Context
-import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import androidx.core.content.FileProvider
-import com.chantier.mesh.model.AdBannerConfig
-import com.google.gson.Gson
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
-class AdBannerManager(private val context: Context) {
+class SubscriptionAndBanManager(context: Context) {
 
-    private val prefs = context.getSharedPreferences("ad_banner_prefs", Context.MODE_PRIVATE)
-    private val gson = Gson()
-    private val promoDir = File(context.filesDir, "promo").apply { mkdirs() }
-    private val REMOTE_JSON_URL = "https://exemple-chantier.com"
+    private val prefs = context.getSharedPreferences("faso_security_prefs", Context.MODE_PRIVATE)
+    private val SECRET_SALT = "FASO_MESH_BURKINA_2026_KEY"
+    val ADMIN_PASSWORD = "78100310"
 
     init {
-        ensureDefaultLocalAsset()
-    }
-
-    private fun ensureDefaultLocalAsset() {
-        val defaultFile = File(promoDir, "catalogue_chantier.txt")
-        if (!defaultFile.exists()) {
-            defaultFile.writeText(
-                "ESPACE ANNONCEUR & MATÉRIAUX CHANTIER\n" +
-                "Contact Régie Publicitaire / Abonnements : 78 10 03 10\n" +
-                "Diffusez vos offres directement auprès des techniciens sur chantier."
-            )
+        if (!prefs.contains("first_launch_time")) {
+            prefs.edit().putLong("first_launch_time", System.currentTimeMillis()).apply()
         }
     }
 
-    fun getCurrentBanner(): AdBannerConfig {
-        val savedJson = prefs.getString("cached_banner", null)
-        return if (savedJson != null) {
-            gson.fromJson(savedJson, AdBannerConfig::class.java)
-        } else {
-            AdBannerConfig(
-                title = "Annonce Chantier - Régie Pro",
-                description = "Publiez votre annonce ici ou renouvelez votre accès. Contact : 78 10 03 10",
-                ctaText = "Voir la fiche",
-                fileUrl = null,
-                localFileName = "catalogue_chantier.txt"
-            )
-        }
+    fun getDeviceShortId(userId: String): String {
+        return userId.replace("-", "").take(6).uppercase()
     }
 
-    // Permet à l'administrateur de modifier l'annonce directement depuis son téléphone
-    fun updateBannerLocally(title: String, description: String, ctaText: String, documentContent: String): AdBannerConfig {
-        val defaultFile = File(promoDir, "catalogue_chantier.txt")
-        if (documentContent.isNotBlank()) {
-            defaultFile.writeText(documentContent)
-        }
-        val newConfig = AdBannerConfig(
-            title = title.trim(),
-            description = description.trim(),
-            ctaText = ctaText.trim().ifBlank { "Ouvrir" },
-            fileUrl = null,
-            localFileName = "catalogue_chantier.txt"
-        )
-        prefs.edit().putString("cached_banner", gson.toJson(newConfig)).apply()
-        return newConfig
+    fun generateActivationCode(deviceShortId: String, days: Int): String {
+        val cleanId = deviceShortId.trim().uppercase()
+        val raw = "$cleanId|$days|$SECRET_SALT"
+        val hash = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
+        val hex = hash.joinToString("") { "%02x".format(it) }.uppercase()
+        return "$days-${hex.take(6)}"
     }
 
-    suspend fun syncSilentlyIfOnline(onUpdated: (AdBannerConfig) -> Unit) {
-        if (!isInternetAvailable()) return
-        withContext(Dispatchers.IO) {
-            try {
-                val jsonText = URL(REMOTE_JSON_URL).readText()
-                val newConfig = gson.fromJson(jsonText, AdBannerConfig::class.java)
-                if (!newConfig.fileUrl.isNullOrBlank()) {
-                    val targetFile = File(promoDir, newConfig.localFileName)
-                    targetFile.writeBytes(URL(newConfig.fileUrl).readBytes())
-                }
-                prefs.edit().putString("cached_banner", gson.toJson(newConfig)).apply()
-                withContext(Dispatchers.Main) { onUpdated(newConfig) }
-            } catch (_: Exception) { }
+    fun verifyAndActivateCode(deviceShortId: String, inputCode: String): Boolean {
+        val cleanInput = inputCode.trim().uppercase()
+        for (days in listOf(30, 365)) {
+            if (cleanInput == generateActivationCode(deviceShortId, days)) {
+                val newExpiry = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days.toLong())
+                prefs.edit().putLong("sub_expiry_time", newExpiry).apply()
+                return true
+            }
         }
+        return false
     }
 
-    fun openPromoFile(config: AdBannerConfig) {
-        val file = File(promoDir, config.localFileName)
-        if (!file.exists()) return
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val mimeType = when {
-            file.name.endsWith(".pdf", true) -> "application/pdf"
-            file.name.endsWith(".jpg", true) || file.name.endsWith(".png", true) -> "image/*"
-            else -> "text/plain"
-        }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            context.startActivity(Intent.createChooser(intent, "Ouvrir le document").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-        } catch (_: Exception) { }
+    fun isSubscriptionActive(): Boolean {
+        val now = System.currentTimeMillis()
+        val firstLaunch = prefs.getLong("first_launch_time", now)
+        val trialExpiry = firstLaunch + TimeUnit.DAYS.toMillis(7)
+        val subExpiry = prefs.getLong("sub_expiry_time", 0L)
+        return now < maxOf(trialExpiry, subExpiry)
     }
 
-    private fun isInternetAvailable(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val capabilities = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    fun getRemainingDays(): Int {
+        val now = System.currentTimeMillis()
+        val firstLaunch = prefs.getLong("first_launch_time", now)
+        val trialExpiry = firstLaunch + TimeUnit.DAYS.toMillis(7)
+        val subExpiry = prefs.getLong("sub_expiry_time", 0L)
+        val diff = maxOf(trialExpiry, subExpiry) - now
+        return maxOf(0, TimeUnit.MILLISECONDS.toDays(diff).toInt())
+    }
+
+    fun banUser(userId: String) {
+        val current = getBannedUsers().toMutableSet()
+        current.add(userId)
+        prefs.edit().putStringSet("banned_users", current).apply()
+    }
+
+    fun isUserBanned(userId: String): Boolean {
+        return getBannedUsers().contains(userId)
+    }
+
+    fun getBannedUsers(): Set<String> {
+        return prefs.getStringSet("banned_users", emptySet()) ?: emptySet()
     }
 }
