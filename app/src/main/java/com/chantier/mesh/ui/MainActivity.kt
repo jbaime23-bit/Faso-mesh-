@@ -204,3 +204,23 @@ fun MainDashboard(myProfile: TechnicianProfile) {
         }
     }
 }
+
+@Composable
+fun AdBannerFooter(config: com.chantier.mesh.model.AdBannerConfig, onOpenFile: () -> Unit) {
+    Surface(color = androidx.compose.ui.graphics.Color(0xFFFFF3E0), tonalElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(config.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color(0xFFE65100))
+                Text(config.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = onOpenFile, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(config.ctaText, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
