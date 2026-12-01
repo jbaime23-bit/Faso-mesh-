@@ -11,7 +11,8 @@
     <!-- Permissions Bluetooth Android 12+ (API 31+) -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />
+        tools:targetApi="s"
+        tools:node="replace" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
@@ -20,7 +21,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="tiramisu" />
+        tools:targetApi="tiramisu"
+        tools:node="replace" />
 
     <!-- Audio pour notes vocales -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -31,9 +33,10 @@
 
     <application
         android:allowBackup="true"
-        android:label="ChantierMesh"
+        android:label="Faso-Mesh"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        tools:replace="android:label">
 
         <activity
             android:name=".ui.MainActivity"
@@ -45,7 +48,6 @@
             </intent-filter>
         </activity>
 
-        <!-- FileProvider pour l'ouverture/téléchargement local des brochures/supports pub -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
