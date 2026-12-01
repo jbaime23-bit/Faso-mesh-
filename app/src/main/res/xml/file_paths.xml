@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="mesh_media" path="media/" />
+    <files-path name="promo_docs" path="promo/" />
+    <cache-path name="temp_cache" path="/" />
+</paths>
