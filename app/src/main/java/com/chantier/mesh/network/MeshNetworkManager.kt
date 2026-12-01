@@ -1,6 +1,7 @@
 package com.chantier.mesh.network
 
 import android.content.Context
+import android.util.Log
 import com.chantier.mesh.model.*
 import com.chantier.mesh.utils.SubscriptionAndBanManager
 import com.google.android.gms.nearby.Nearby
@@ -28,16 +29,40 @@ class MeshNetworkManager(
 
     private val seenPacketIds = LinkedHashSet<String>()
 
+    // Format compact (< 80 octets) pour garantir la compatibilité Bluetooth sur tous les téléphones
+    private fun buildCompactEndpointName(): String {
+        val cleanName = myProfile.fullName.replace("|", " ").take(20)
+        val cleanSpec = myProfile.specialty.replace("|", " ").take(15)
+        val cleanPhone = myProfile.phoneWhatsApp.replace("|", " ").take(15)
+        return "${myProfile.userId}|$cleanName|$cleanSpec|$cleanPhone"
+    }
+
+    private fun parseEndpointName(raw: String): TechnicianProfile {
+        val parts = raw.split("|")
+        return if (parts.size >= 4) {
+            TechnicianProfile(userId = parts[0], fullName = parts[1], specialty = parts[2], phoneWhatsApp = parts[3])
+        } else {
+            TechnicianProfile(fullName = raw, specialty = "Technicien", phoneWhatsApp = "")
+        }
+    }
+
     fun startMesh() {
-        val endpointName = gson.toJson(myProfile)
+        stopMesh()
+        val endpointName = buildCompactEndpointName()
+
         connectionsClient.startAdvertising(
             endpointName, SERVICE_ID, connectionLifecycleCallback,
             AdvertisingOptions.Builder().setStrategy(STRATEGY).build()
-        )
+        ).addOnFailureListener { e ->
+            Log.e("FasoMesh", "Erreur Advertising: ${e.message}")
+        }
+
         connectionsClient.startDiscovery(
             SERVICE_ID, endpointDiscoveryCallback,
             DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
-        )
+        ).addOnFailureListener { e ->
+            Log.e("FasoMesh", "Erreur Discovery: ${e.message}")
+        }
     }
 
     fun stopMesh() {
@@ -49,13 +74,14 @@ class MeshNetworkManager(
     fun broadcastAdminBan(targetUserId: String) {
         securityManager.banUser(targetUserId)
         _peers.value = _peers.value.filterValues { it.profile.userId != targetUserId }
-        val banPacket = MeshPacket(
-            type = PacketType.ADMIN_BAN,
-            sender = myProfile,
-            targetUserId = targetUserId,
-            textContent = "ADMIN_BAN_SIGNED"
+        sendPacket(
+            MeshPacket(
+                type = PacketType.ADMIN_BAN,
+                sender = myProfile,
+                targetUserId = targetUserId,
+                textContent = "ADMIN_BAN_SIGNED"
+            )
         )
-        sendPacket(banPacket)
     }
 
     fun sendPacket(packet: MeshPacket) {
@@ -75,8 +101,15 @@ class MeshNetworkManager(
 
     private val endpointDiscoveryCallback = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
-            connectionsClient.requestConnection(gson.toJson(myProfile), endpointId, connectionLifecycleCallback)
+            val peerProfile = parseEndpointName(info.endpointName)
+            if (securityManager.isUserBanned(peerProfile.userId)) return
+
+            // Évite les collisions de connexion simultanée : seul l'ID le plus grand initie la demande
+            if (myProfile.userId > peerProfile.userId) {
+                connectionsClient.requestConnection(buildCompactEndpointName(), endpointId, connectionLifecycleCallback)
+            }
         }
+
         override fun onEndpointLost(endpointId: String) {
             _peers.value = _peers.value - endpointId
         }
@@ -84,21 +117,21 @@ class MeshNetworkManager(
 
     private val connectionLifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
-            try {
-                val peerProfile = gson.fromJson(info.endpointName, TechnicianProfile::class.java)
-                if (securityManager.isUserBanned(peerProfile.userId)) {
-                    connectionsClient.rejectConnection(endpointId)
-                    return
-                }
-                connectionsClient.acceptConnection(endpointId, payloadCallback)
-                _peers.value = _peers.value + (endpointId to PeerNode(endpointId, peerProfile))
-            } catch (_: Exception) {
+            val peerProfile = parseEndpointName(info.endpointName)
+            if (securityManager.isUserBanned(peerProfile.userId)) {
                 connectionsClient.rejectConnection(endpointId)
+                return
+            }
+            connectionsClient.acceptConnection(endpointId, payloadCallback)
+            _peers.value = _peers.value + (endpointId to PeerNode(endpointId, peerProfile))
+        }
+
+        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+            if (!result.status.isSuccess) {
+                _peers.value = _peers.value - endpointId
             }
         }
-        override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
-            if (!result.status.isSuccess) _peers.value = _peers.value - endpointId
-        }
+
         override fun onDisconnected(endpointId: String) {
             _peers.value = _peers.value - endpointId
         }
@@ -113,7 +146,6 @@ class MeshNetworkManager(
                 if (seenPacketIds.contains(packet.packetId)) return
                 recordPacketAsSeen(packet.packetId)
 
-                // Traitement d'un ordre de bannissement administrateur
                 if (packet.type == PacketType.ADMIN_BAN && packet.targetUserId != null) {
                     securityManager.banUser(packet.targetUserId)
                     _peers.value = _peers.value.filterValues { it.profile.userId != packet.targetUserId }
@@ -123,7 +155,6 @@ class MeshNetworkManager(
                     return
                 }
 
-                // Ignorer tout message provenant d'un utilisateur banni
                 if (securityManager.isUserBanned(packet.sender.userId)) return
 
                 if (packet.targetUserId == null || packet.targetUserId == myProfile.userId) {
@@ -134,6 +165,7 @@ class MeshNetworkManager(
                 }
             } catch (_: Exception) { }
         }
+
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {}
     }
 
