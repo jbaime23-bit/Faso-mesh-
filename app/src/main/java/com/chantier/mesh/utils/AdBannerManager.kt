@@ -17,23 +17,19 @@ class AdBannerManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("ad_banner_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
     private val promoDir = File(context.filesDir, "promo").apply { mkdirs() }
-
-    // Remplacez par votre URL JSON publique (ex: GitHub Gist, S3, Firebase Hosting)
     private val REMOTE_JSON_URL = "https://exemple-chantier.com"
 
     init {
         ensureDefaultLocalAsset()
     }
 
-    // Crée un fichier local par défaut pour que le bouton fonctionne immédiatement hors-ligne
     private fun ensureDefaultLocalAsset() {
         val defaultFile = File(promoDir, "catalogue_chantier.txt")
         if (!defaultFile.exists()) {
             defaultFile.writeText(
-                "CATALOGUE MATÉRIAUX & OUTILLAGE PRO - OFFRE SPÉCIALE CHANTIER\n" +
-                "- Ciment CPA 42.5 : Tarifs dégressifs palette\n" +
-                "- Câbles électriques & Gaines ICTA : -15% sur présentation de l'app\n" +
-                "Contact dépôt central : +226 00 00 00 00"
+                "ESPACE ANNONCEUR & MATÉRIAUX CHANTIER\n" +
+                "Contact Régie Publicitaire / Abonnements : 78 10 03 10\n" +
+                "Diffusez vos offres directement auprès des techniciens sur chantier."
             )
         }
     }
@@ -44,57 +40,57 @@ class AdBannerManager(private val context: Context) {
             gson.fromJson(savedJson, AdBannerConfig::class.java)
         } else {
             AdBannerConfig(
-                title = "Quincaillerie Centrale - Promo Chantier",
-                description = "Tarifs pros sur outillage, câbles et ciment. Disponible hors-ligne.",
-                ctaText = "Ouvrir la fiche tarifs",
+                title = "Annonce Chantier - Régie Pro",
+                description = "Publiez votre annonce ici ou renouvelez votre accès. Contact : 78 10 03 10",
+                ctaText = "Voir la fiche",
                 fileUrl = null,
                 localFileName = "catalogue_chantier.txt"
             )
         }
     }
 
-    // Synchronisation silencieuse en arrière-plan si réseau détecté
+    // Permet à l'administrateur de modifier l'annonce directement depuis son téléphone
+    fun updateBannerLocally(title: String, description: String, ctaText: String, documentContent: String): AdBannerConfig {
+        val defaultFile = File(promoDir, "catalogue_chantier.txt")
+        if (documentContent.isNotBlank()) {
+            defaultFile.writeText(documentContent)
+        }
+        val newConfig = AdBannerConfig(
+            title = title.trim(),
+            description = description.trim(),
+            ctaText = ctaText.trim().ifBlank { "Ouvrir" },
+            fileUrl = null,
+            localFileName = "catalogue_chantier.txt"
+        )
+        prefs.edit().putString("cached_banner", gson.toJson(newConfig)).apply()
+        return newConfig
+    }
+
     suspend fun syncSilentlyIfOnline(onUpdated: (AdBannerConfig) -> Unit) {
         if (!isInternetAvailable()) return
-
         withContext(Dispatchers.IO) {
             try {
                 val jsonText = URL(REMOTE_JSON_URL).readText()
                 val newConfig = gson.fromJson(jsonText, AdBannerConfig::class.java)
-
-                // Télécharger le support associé (PDF/Image) si renseigné
                 if (!newConfig.fileUrl.isNullOrBlank()) {
                     val targetFile = File(promoDir, newConfig.localFileName)
-                    val bytes = URL(newConfig.fileUrl).readBytes()
-                    targetFile.writeBytes(bytes)
+                    targetFile.writeBytes(URL(newConfig.fileUrl).readBytes())
                 }
-
                 prefs.edit().putString("cached_banner", gson.toJson(newConfig)).apply()
-                withContext(Dispatchers.Main) {
-                    onUpdated(newConfig)
-                }
-            } catch (_: Exception) {
-                // Échec silencieux : l'application conserve le cache local sans perturber l'utilisateur
-            }
+                withContext(Dispatchers.Main) { onUpdated(newConfig) }
+            } catch (_: Exception) { }
         }
     }
 
-    // Ouverture locale sécurisée via FileProvider
     fun openPromoFile(config: AdBannerConfig) {
         val file = File(promoDir, config.localFileName)
         if (!file.exists()) return
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val mimeType = when {
             file.name.endsWith(".pdf", true) -> "application/pdf"
             file.name.endsWith(".jpg", true) || file.name.endsWith(".png", true) -> "image/*"
             else -> "text/plain"
         }
-
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -108,8 +104,7 @@ class AdBannerManager(private val context: Context) {
 
     private fun isInternetAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val capabilities = cm.getNetworkCapabilities(network) ?: return false
+        val capabilities = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }
