@@ -2,6 +2,7 @@ package com.chantier.mesh.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.chantier.mesh.model.*
 import com.chantier.mesh.network.MeshNetworkManager
 import com.chantier.mesh.utils.AdBannerManager
@@ -59,7 +61,6 @@ fun ChantierMeshApp() {
         )
     }
 
-    // Demande des permissions critiques (Android 12 à 15)
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
@@ -100,7 +101,7 @@ fun OnboardingScreen(onComplete: (TechnicianProfile) -> Unit) {
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Identification Chantier", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Identification Faso-Mesh", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Connexion instantanée sans email ni mot de passe.", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(16.dp))
 
@@ -136,7 +137,7 @@ fun MainDashboard(myProfile: TechnicianProfile) {
     val messages by meshManager.messages.collectAsState()
     var adConfig by remember { mutableStateOf(adManager.getCurrentBanner()) }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Radar, 1: SOS Chantier, 2: Privé
+    var selectedTab by remember { mutableIntStateOf(0) }
     var selectedPrivatePeer by remember { mutableStateOf<TechnicianProfile?>(null) }
 
     DisposableEffect(Unit) {
@@ -150,13 +151,12 @@ fun MainDashboard(myProfile: TechnicianProfile) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ChantierMesh (${peers.size} autour)") },
+                title = { Text("Faso-Mesh (${peers.size} autour)") },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             )
         },
         bottomBar = {
             Column {
-                // 7. BLOC PUBLICITAIRE MODULAIRE HYBRIDE (Hors-ligne + MAJ JSON)
                 AdBannerFooter(adConfig) { adManager.openPromoFile(adConfig) }
 
                 NavigationBar {
@@ -241,3 +241,4 @@ fun RadarScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
+                                Text(peer.profile.fullName, fontWeight = FontWeight.Bold)
