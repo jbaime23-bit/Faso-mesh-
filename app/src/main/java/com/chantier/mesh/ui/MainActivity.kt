@@ -199,17 +199,18 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
                 AdBannerFooter(adConfig) { adManager.openPromoFile(adConfig) }
                 NavigationBar {
                     NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0; selectedPrivatePeer = null }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("Radar (${peers.size})") })
-                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1; selectedPrivatePeer = null }, icon = { Icon(Icons.Default.Warning, null) }, label = { Text("SOS Chantier") })
-                    NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Privé 1-à-1") })
+                    NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Privé 1-à-1") })
                 }
             }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             when (selectedTab) {
-                0 -> RadarScreen(peers.values.toList()) { peer -> selectedPrivatePeer = peer.profile; selectedTab = 2 }
-                1 -> ChatScreen("Canal Général - SOS Chantier", myProfile, null, messages.filter { it.targetUserId == null }) { meshManager.sendPacket(it) }
-                2 -> {
+                0 -> RadarScreen(peers.values.toList()) { peer -> selectedPrivatePeer = peer.profile; selectedTab = 1 }
+                1 -> {
                     if (selectedPrivatePeer == null) {
                         RadarScreen(peers.values.toList(), "Choisir un technicien (Relais actif)") { selectedPrivatePeer = it.profile }
                     } else {
+                        ChatScreen("Privé : ${selectedPrivatePeer!!.fullName}", myProfile, selectedPrivatePeer, messages.filter {
+                            (it.sender.userId == myProfile.userId && it.targetUserId == selectedPrivatePeer!!.userId) ||
+                            (it.sender.userId == selectedPrivatePeer!!.userId && it.targetUserId == myProfile.userId)
