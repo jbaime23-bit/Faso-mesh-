@@ -217,3 +217,11 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
                             targetPeer = selectedPrivatePeer,
                             messages = messages.filter {
                                 (it.sender.userId == myProfile.userId && it.targetUserId == selectedPrivatePeer!!.userId) ||
+                            (it.sender.userId == selectedPrivatePeer!!.userId && it.targetUserId == myProfile.userId)
+                        }) { meshManager.sendPacket(it) }
+                    }
+                }
+            }
+        }
+    }
+}
