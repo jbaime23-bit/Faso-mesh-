@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -133,6 +134,15 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedPrivatePeer by remember { mutableStateOf<TechnicianProfile?>(null) }
 
+    val canGoBack = showAdminDialog || selectedPrivatePeer != null || selectedTab != 0
+    BackHandler(enabled = canGoBack) {
+        when {
+            showAdminDialog -> showAdminDialog = false
+            selectedPrivatePeer != null -> selectedPrivatePeer = null
+            selectedTab != 0 -> selectedTab = 0
+        }
+    }
+
     DisposableEffect(Unit) {
         meshManager.startMesh()
         scope.launch { adManager.syncSilentlyIfOnline { updated -> adConfig = updated } }
@@ -154,9 +164,25 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (selectedPrivatePeer != null || selectedTab != 0) {
+                        IconButton(onClick = {
+                            if (selectedPrivatePeer != null) {
+                                selectedPrivatePeer = null
+                            } else {
+                                selectedTab = 0
+                            }
+                        }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Retour")
+                        }
+                    }
+                },
                 title = {
                     Column {
-                        Text("Faso-Mesh (${peers.size} autour)")
+                        Text(
+                            if (selectedPrivatePeer != null) "Privé : ${selectedPrivatePeer!!.fullName}"
+                            else "Faso-Mesh (${peers.size} autour)"
+                        )
                         Text("ID: ${securityManager.getDeviceShortId(myProfile.userId)} • ${securityManager.getRemainingDays()}j restants", style = MaterialTheme.typography.labelSmall)
                     }
                 },
@@ -172,7 +198,7 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
             Column {
                 AdBannerFooter(adConfig) { adManager.openPromoFile(adConfig) }
                 NavigationBar {
-                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("Radar (${peers.size})") })
+                    NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0; selectedPrivatePeer = null }, icon = { Icon(Icons.Default.Radar, null) }, label = { Text("Radar (${peers.size})") })
                     NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1; selectedPrivatePeer = null }, icon = { Icon(Icons.Default.Warning, null) }, label = { Text("SOS Chantier") })
                     NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Privé 1-à-1") })
                 }
@@ -187,13 +213,3 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
                     if (selectedPrivatePeer == null) {
                         RadarScreen(peers.values.toList(), "Choisir un technicien (Relais actif)") { selectedPrivatePeer = it.profile }
                     } else {
-                        ChatScreen("Privé : ${selectedPrivatePeer!!.fullName}", myProfile, selectedPrivatePeer, messages.filter {
-                            (it.sender.userId == myProfile.userId && it.targetUserId == selectedPrivatePeer!!.userId) ||
-                            (it.sender.userId == selectedPrivatePeer!!.userId && it.targetUserId == myProfile.userId)
-                        }) { meshManager.sendPacket(it) }
-                    }
-                }
-            }
-        }
-    }
-}
