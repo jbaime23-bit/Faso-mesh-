@@ -211,6 +211,9 @@ fun MainDashboard(myProfile: TechnicianProfile, securityManager: SubscriptionAnd
                     if (selectedPrivatePeer == null) {
                         RadarScreen(peers.values.toList(), "Choisir un technicien (Relais actif)") { selectedPrivatePeer = it.profile }
                     } else {
-                        ChatScreen("Privé : ${selectedPrivatePeer!!.fullName}", myProfile, selectedPrivatePeer, messages.filter {
-                            (it.sender.userId == myProfile.userId && it.targetUserId == selectedPrivatePeer!!.userId) ||
-                            (it.sender.userId == selectedPrivatePeer!!.userId && it.targetUserId == myProfile.userId)
+                        ChatScreen(
+                            title = "Privé : ${selectedPrivatePeer!!.fullName}",
+                            myProfile = myProfile,
+                            targetPeer = selectedPrivatePeer,
+                            messages = messages.filter {
+                                (it.sender.userId == myProfile.userId && it.targetUserId == selectedPrivatePeer!!.userId) ||
